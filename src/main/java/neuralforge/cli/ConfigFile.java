@@ -125,6 +125,78 @@ public class ConfigFile{
         entries.put(key, new Entry(key, value, "--set " + key));
     }
 
+    public ConfigFile copy(){
+        ConfigFile copy = new ConfigFile(source);
+        copy.entries.putAll(entries);
+        return copy;
+    }
+
+    public ConfigFile without(String... prefixes){
+        ConfigFile result = new ConfigFile(source);
+        for(Entry entry : entries.values()){
+            boolean removed = false;
+            for(String prefix : prefixes){
+                if(entry.getKey().startsWith(prefix)){
+                    removed = true;
+                    break;
+                }
+            }
+            if(!removed){
+                result.entries.put(entry.getKey(), entry);
+            }
+        }
+        return result;
+    }
+
+    public List<Entry> entriesWithPrefix(String prefix){
+        List<Entry> found = new ArrayList<>();
+        for(Entry entry : entries.values()){
+            if(entry.getKey().startsWith(prefix)){
+                found.add(entry);
+            }
+        }
+        return found;
+    }
+
+    public void set(String key, String value, String where){
+        entries.put(key, new Entry(key, value, where));
+    }
+
+    public String toText(){
+        StringBuilder sb = new StringBuilder();
+        String currentSection = null;
+        for(Entry entry : entries.values()){
+            String key = entry.getKey();
+            int dot = key.indexOf('.');
+            String section = dot < 0 ? "" : key.substring(0, dot);
+            String name = dot < 0 ? key : key.substring(dot + 1);
+
+            if(!section.equals(currentSection)){
+                if(currentSection != null){
+                    sb.append("\n");
+                }
+                if(!section.isEmpty()){
+                    sb.append("[").append(section).append("]\n");
+                }
+                currentSection = section;
+            }
+            sb.append(name).append(" = ").append(quoteIfNeeded(entry.getValue())).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String quoteIfNeeded(String value){
+        boolean risky = !value.equals(value.trim()) || value.startsWith("\"") || value.startsWith("#") || value.startsWith(";")
+            || value.contains(" #") || value.contains(" ;") || value.contains("\t");
+        if(!risky){
+            return value;
+        }
+        if(value.contains("\"")){
+            throw new ConfigException("the value '" + value + "' cannot be written to a config file, it contains a quote");
+        }
+        return "\"" + value + "\"";
+    }
+
     public List<Entry> entries(){
         return new ArrayList<>(entries.values());
     }

@@ -6,6 +6,8 @@ import neuralforge.data.DataReport;
 import neuralforge.data.TableProfiler;
 import neuralforge.io.ModelBundle;
 import neuralforge.metrics.ConfusionMatrix;
+import neuralforge.search.HyperparameterSearch;
+import neuralforge.search.SearchConfig;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
@@ -29,7 +31,7 @@ public final class Cli{
     public static final int USAGE = 2;
     public static final int BUG = 3;
 
-    private static final String[] COMMANDS = {"train", "predict", "evaluate", "inspect", "template", "help"};
+    private static final String[] COMMANDS = {"train", "search", "predict", "evaluate", "inspect", "template", "help"};
 
     private Cli(){
     }
@@ -52,6 +54,8 @@ public final class Cli{
             switch(command){
                 case "train":
                     return train(args, out);
+                case "search":
+                    return search(args, out);
                 case "predict":
                     return predict(args, out);
                 case "evaluate":
@@ -90,6 +94,59 @@ public final class Cli{
 
         RunConfig config = RunConfig.fromFile(parsed.positionals().get(0), parsed.values("set"));
         TrainingRun.run(config, out);
+        return OK;
+    }
+
+    private static int search(String[] args, PrintStream out){
+        ArgParser.Parsed parsed = new ArgParser(new String[]{"set", "top"}, new String[]{"dry-run"}, new String[]{"set"}).parse(args, 1);
+        requirePositionals(parsed, 1, "search <config file> [--set key=value]... [--dry-run] [--top N]");
+
+        int top = 5;
+        if(parsed.value("top") != null){
+            try{
+                top = Integer.parseInt(parsed.value("top"));
+            }catch(NumberFormatException e){
+                throw new UsageException("--top needs a whole number, got '" + parsed.value("top") + "'");
+            }
+            if(top < 1 || top > 1000){
+                throw new UsageException("--top must be between 1 and 1000, got " + top);
+            }
+        }
+
+        SearchConfig config = SearchConfig.fromFile(parsed.positionals().get(0), parsed.values("set"));
+
+        if(parsed.has("dry-run")){
+            List<Map<String, String>> candidates = HyperparameterSearch.candidates(config);
+            out.println(config.getMode().name().toLowerCase(Locale.ROOT) + " search: " + candidates.size() + " candidates x " + config.getFolds()
+                + " folds = " + candidates.size() * config.getFolds() + " trainings, scored by " + config.getMetric().label());
+            int skipped = 0;
+            for(int i = 0; i < candidates.size(); i++){
+                String problem = null;
+                try{
+                    config.candidateConfig(candidates.get(i));
+                }catch(ConfigException e){
+                    problem = e.getMessage();
+                    skipped++;
+                }
+                if(i < 20){
+                    out.println(String.format("  %3d  ", i + 1) + HyperparameterSearch.describe(candidates.get(i))
+                        + (problem == null ? "" : "   <- would be skipped: " + problem));
+                }
+            }
+            if(candidates.size() > 20){
+                out.println("  ... and " + (candidates.size() - 20) + " more");
+            }
+            if(skipped > 0){
+                out.println(skipped + " candidate(s) would be skipped because their settings do not work together");
+            }
+            out.println("dry run: nothing was trained");
+            return OK;
+        }
+
+        out.println("settings of the base run:");
+        out.print(config.getBaseRun().describe());
+        out.println();
+        HyperparameterSearch.run(config, out, top);
         return OK;
     }
 
@@ -198,18 +255,19 @@ public final class Cli{
     }
 
     private static int template(String[] args, PrintStream out){
-        ArgParser.Parsed parsed = new ArgParser(new String[]{"output"}, new String[]{"force"}, new String[0]).parse(args, 1);
-        requirePositionals(parsed, 0, "template [--output file.cfg] [--force]");
+        ArgParser.Parsed parsed = new ArgParser(new String[]{"output"}, new String[]{"force", "search"}, new String[0]).parse(args, 1);
+        requirePositionals(parsed, 0, "template [--search] [--output file.cfg] [--force]");
+        String text = parsed.has("search") ? RunConfig.template() + "\n" + SearchConfig.template() : RunConfig.template();
 
         String path = parsed.value("output");
         if(path == null){
-            out.print(RunConfig.template());
+            out.print(text);
             return OK;
         }
         if(Files.exists(Paths.get(path)) && !parsed.has("force")){
             throw new IllegalArgumentException(path + " already exists, use --force to replace it");
         }
-        writeFile(path, writer -> writer.write(RunConfig.template()));
+        writeFile(path, writer -> writer.write(text));
         out.println("example config written to " + path);
         return OK;
     }
@@ -228,6 +286,16 @@ public final class Cli{
                 out.println("model (.nfm) and its preprocessor (.nfp). --set changes a setting without editing the file and can");
                 out.println("be given many times, for example: train run.cfg --set train.epochs=50 --set model.dropout=0.2");
                 out.println("The command 'template' prints a config file with all settings.");
+                return OK;
+            case "search":
+                out.println("search <config file> [--set key=value]... [--dry-run] [--top N]");
+                out.println();
+                out.println("Hyperparameter search. The config file is a normal run config with two more sections: [search] says how to");
+                out.println("search (grid or random, number of folds, metric) and [space] lists the settings to search with the values they");
+                out.println("may take. Every candidate is scored by stratified k-fold cross-validation on the training rows. The best one is");
+                out.println("then trained on all training rows, tested once on the test rows, and saved like a normal train run.");
+                out.println("--dry-run lists the candidates without training anything. --top N changes the size of the result table.");
+                out.println("'template --search' prints an example.");
                 return OK;
             case "predict":
                 out.println("predict <model> <data.csv> [--output file.csv] [--no-probabilities]");
@@ -250,9 +318,10 @@ public final class Cli{
                 out.println("Shows the task, the classes, the features, the network and the notes saved by the training run.");
                 return OK;
             case "template":
-                out.println("template [--output file.cfg] [--force]");
+                out.println("template [--search] [--output file.cfg] [--force]");
                 out.println();
                 out.println("Prints an example config file that lists every setting with its default and what it does.");
+                out.println("--search adds the [search] and [space] sections of a hyperparameter search.");
                 out.println("With --output it is written to a file (an existing file is only replaced with --force).");
                 return OK;
             case "help":
@@ -268,6 +337,7 @@ public final class Cli{
             "NeuralForge command line",
             "",
             "  train     <config file>         train a model as the config file says, and save it",
+            "  search    <config file>         hyperparameter search with cross-validation, saves the best model",
             "  predict   <model> <data.csv>    answer for every row of a file, write the answers to a CSV",
             "  evaluate  <model> <data.csv>    measure a model on a file that has the true labels",
             "  inspect   <model>               show what a saved model is",

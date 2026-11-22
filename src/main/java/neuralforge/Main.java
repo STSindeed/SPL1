@@ -52,7 +52,7 @@ public class Main{
         + "                  | regularize [trainLimit [epochs [l2 [dropout [patience]]]]]\n"
         + "                  | data [csvFile [targetColumn [epochs]]]\n"
         + "                  | eval [modelFile] | gui [modelFile]]\n"
-        + "       Main train <config> | predict <model> <csv> | evaluate <model> <csv> | inspect <model> | template | help [command]\n"
+        + "       Main train <config> | search <config> | predict <model> <csv> | evaluate <model> <csv> | inspect <model> | template | help [command]\n"
         + "optimizers: sgd, momentum, nesterov, rmsprop, adam\n"
         + "schedules: constant, step, exp, inverse, cosine";
 

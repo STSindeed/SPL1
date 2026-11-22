@@ -137,32 +137,11 @@ public class TrainingRun{
         Dataset train = data.getTrain();
         Dataset test = data.getTest();
 
-        NeuralNetwork network = buildNetwork(config, train.featureCount(), train.classCount());
-        out.print(network.summary());
-        out.println();
-
-        LearningRateSchedule schedule = ScheduleFactory.create(config.getSchedule(), config.effectiveLearningRate(), config.getEpochs());
-        Optimizer optimizer = OptimizerFactory.create(config.getOptimizer(), schedule);
-        Trainer trainer = new Trainer(network, new CrossEntropy(), optimizer, new Random(config.getTrainSeed()));
-
-        Dataset fitSet = train;
-        Dataset watchSet = test;
-        EarlyStopping stopper = null;
-        if(config.getPatience() > 0){
-            Dataset[] split;
-            try{
-                split = train.stratifiedSplit(config.getValidationFraction(), new Random(config.getTrainSeed()));
-            }catch(IllegalArgumentException e){
-                throw new DataFormatException("the training rows are too few to hold back a validation part for early stopping: " + e.getMessage());
-            }
-            fitSet = split[0];
-            watchSet = split[1];
-            stopper = new EarlyStopping(config.getPatience());
-            trainer.setEarlyStopping(stopper);
-            out.println("early stopping watches " + watchSet.size() + " rows held back from the " + train.size() + " training rows");
-        }
-
-        TrainingHistory history = trainer.train(fitSet, watchSet, config.getEpochs(), config.getBatchSize(), config.getPrintEvery());
+        Fitted fitted = fit(config, train, test, config.getPrintEvery(), out);
+        NeuralNetwork network = fitted.getNetwork();
+        TrainingHistory history = fitted.getHistory();
+        EarlyStopping stopper = fitted.getStopper();
+        Trainer trainer = fitted.getTrainer();
         out.println();
 
         if(stopper != null){
@@ -207,6 +186,71 @@ public class TrainingRun{
         }
         return new Result(data, network, history, matrix, evaluation.getAccuracy(), evaluation.getLoss(), baseline, bestEpoch, stopped,
             config.getModelPath());
+    }
+
+    public static class Fitted{
+
+        private final NeuralNetwork network;
+        private final TrainingHistory history;
+        private final EarlyStopping stopper;
+        private final Trainer trainer;
+
+        Fitted(NeuralNetwork network, TrainingHistory history, EarlyStopping stopper, Trainer trainer){
+            this.network = network;
+            this.history = history;
+            this.stopper = stopper;
+            this.trainer = trainer;
+        }
+
+        public NeuralNetwork getNetwork(){
+            return network;
+        }
+
+        public TrainingHistory getHistory(){
+            return history;
+        }
+
+        public EarlyStopping getStopper(){
+            return stopper;
+        }
+
+        public Trainer getTrainer(){
+            return trainer;
+        }
+    }
+
+    public static Fitted fit(RunConfig config, Dataset train, Dataset watch, int printEvery, PrintStream out){
+        NeuralNetwork network = buildNetwork(config, train.featureCount(), train.classCount());
+        if(out != null){
+            out.print(network.summary());
+            out.println();
+        }
+
+        LearningRateSchedule schedule = ScheduleFactory.create(config.getSchedule(), config.effectiveLearningRate(), config.getEpochs());
+        Optimizer optimizer = OptimizerFactory.create(config.getOptimizer(), schedule);
+        Trainer trainer = new Trainer(network, new CrossEntropy(), optimizer, new Random(config.getTrainSeed()));
+
+        Dataset fitSet = train;
+        Dataset watchSet = watch;
+        EarlyStopping stopper = null;
+        if(config.getPatience() > 0){
+            Dataset[] split;
+            try{
+                split = train.stratifiedSplit(config.getValidationFraction(), new Random(config.getTrainSeed()));
+            }catch(IllegalArgumentException e){
+                throw new DataFormatException("the training rows are too few to hold back a validation part for early stopping: " + e.getMessage());
+            }
+            fitSet = split[0];
+            watchSet = split[1];
+            stopper = new EarlyStopping(config.getPatience());
+            trainer.setEarlyStopping(stopper);
+            if(out != null){
+                out.println("early stopping watches " + watchSet.size() + " rows held back from the " + train.size() + " training rows");
+            }
+        }
+
+        TrainingHistory history = trainer.train(fitSet, watchSet, config.getEpochs(), config.getBatchSize(), printEvery);
+        return new Fitted(network, history, stopper, trainer);
     }
 
     private static NeuralNetwork buildNetwork(RunConfig config, int inputs, int classes){

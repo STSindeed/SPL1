@@ -96,6 +96,10 @@ public class RunConfig{
     private String modelPath = "models/model.nfm";
     private String historyPath = null;
 
+    public static List<String> settingNames(){
+        return new ArrayList<>(SETTERS.keySet());
+    }
+
     public static RunConfig fromFile(String path, List<String> overrides){
         ConfigFile file = ConfigFile.read(path);
         for(String assignment : overrides){
