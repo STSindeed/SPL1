@@ -58,11 +58,11 @@ public class CliTest{
     }
 
     private static void testIsCommand(){
-        check("train", Cli.isCommand("train") && Cli.isCommand("PREDICT") && Cli.isCommand("evaluate") && Cli.isCommand("inspect")
+        check("train", Cli.isCommand("train") && Cli.isCommand("SEARCH") && Cli.isCommand("PREDICT") && Cli.isCommand("evaluate") && Cli.isCommand("inspect")
             && Cli.isCommand("template") && Cli.isCommand("help"));
         check("help flags", Cli.isCommand("-h") && Cli.isCommand("--help"));
         check("demo names are not commands", !Cli.isCommand("mnist") && !Cli.isCommand("iris") && !Cli.isCommand("data") && !Cli.isCommand("eval"));
-        check("command names", Cli.commandNames().contains("train") && Cli.commandNames().size() == 6);
+        check("command names", Cli.commandNames().contains("train") && Cli.commandNames().contains("search") && Cli.commandNames().size() == 7);
         check("exit codes are distinct", Cli.OK == 0 && Cli.PROBLEM == 1 && Cli.USAGE == 2 && Cli.BUG == 3);
     }
 
@@ -74,7 +74,7 @@ public class CliTest{
         check("help shows the overview", help.code == 0 && help.out.contains("quick start") || help.out.contains("A quick start"));
         check("--help too", cli("--help").code == 0);
 
-        String[] commands = {"train", "predict", "evaluate", "inspect", "template", "help"};
+        String[] commands = {"train", "search", "predict", "evaluate", "inspect", "template", "help"};
         boolean all = true;
         for(String command : commands){
             Outcome o = cli("help", command);
@@ -82,6 +82,7 @@ public class CliTest{
         }
         check("help for every command", all);
         check("train help mentions --set", cli("help", "train").out.contains("--set"));
+        check("search help mentions the dry run", cli("help", "search").out.contains("--dry-run") && cli("help", "search").out.contains("cross-validation"));
         check("predict help mentions the output columns", cli("help", "predict").out.contains("prob_<class>"));
 
         Outcome typo = cli("help", "trian");
