@@ -85,6 +85,10 @@ public class DenseLayer{
     }
 
     public Matrix backward(Matrix gradOutput){
+        return backward(gradOutput, true);
+    }
+
+    public Matrix backward(Matrix gradOutput, boolean needInputGradient){
         if(lastInput == null){
             throw new IllegalStateException("call forward() before backward()");
         }
@@ -101,6 +105,10 @@ public class DenseLayer{
 
         gradWeights = lastInput.transpose().multiply(gradZ);
         gradBiases = gradZ.columnSums();
+
+        if(!needInputGradient){
+            return null;
+        }
 
         return gradZ.multiply(weights.transpose());
     }

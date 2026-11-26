@@ -1,6 +1,7 @@
 package neuralforge.cli;
 
 import neuralforge.activation.Activation;
+import neuralforge.augment.BatchAugmenter;
 import neuralforge.activation.ActivationFactory;
 import neuralforge.activation.Softmax;
 import neuralforge.data.DataFormatException;
@@ -220,6 +221,10 @@ public class TrainingRun{
     }
 
     public static Fitted fit(RunConfig config, Dataset train, Dataset watch, int printEvery, PrintStream out){
+        return fit(config, train, watch, printEvery, out, null);
+    }
+
+    public static Fitted fit(RunConfig config, Dataset train, Dataset watch, int printEvery, PrintStream out, BatchAugmenter augmenter){
         NeuralNetwork network = buildNetwork(config, train.featureCount(), train.classCount());
         if(out != null){
             out.print(network.summary());
@@ -229,6 +234,7 @@ public class TrainingRun{
         LearningRateSchedule schedule = ScheduleFactory.create(config.getSchedule(), config.effectiveLearningRate(), config.getEpochs());
         Optimizer optimizer = OptimizerFactory.create(config.getOptimizer(), schedule);
         Trainer trainer = new Trainer(network, new CrossEntropy(), optimizer, new Random(config.getTrainSeed()));
+        trainer.setAugmenter(augmenter);
 
         Dataset fitSet = train;
         Dataset watchSet = watch;

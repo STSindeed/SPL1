@@ -1,5 +1,6 @@
 package neuralforge.training;
 
+import neuralforge.augment.BatchAugmenter;
 import neuralforge.data.Dataset;
 import neuralforge.data.Shuffler;
 import neuralforge.layer.DenseLayer;
@@ -22,6 +23,8 @@ public class Trainer{
 
     private EarlyStopping earlyStopping;
 
+    private BatchAugmenter augmenter;
+
     public Trainer(NeuralNetwork network, Loss loss, Optimizer optimizer, Random rng){
         this.network = network;
         this.loss = loss;
@@ -31,6 +34,10 @@ public class Trainer{
 
     public void setEarlyStopping(EarlyStopping earlyStopping){
         this.earlyStopping = earlyStopping;
+    }
+
+    public void setAugmenter(BatchAugmenter augmenter){
+        this.augmenter = augmenter;
     }
 
     public EarlyStopping getEarlyStopping(){
@@ -81,6 +88,9 @@ public class Trainer{
                     int end = Math.min(start + batchSize, n);
 
                     Matrix batchFeatures = features.selectRows(order, start, end);
+                    if(augmenter != null){
+                        batchFeatures = augmenter.augment(batchFeatures);
+                    }
                     Matrix batchTargets = targets.selectRows(order, start, end);
 
                     double batchLoss = network.trainBatch(batchFeatures, batchTargets, loss, optimizer);
@@ -195,7 +205,7 @@ public class Trainer{
         }
         sb.append(String.format(Locale.US, "  train loss %.4f acc %6.2f%%", loss, 100 * accuracy));
         if(!Double.isNaN(validationLoss)){
-            sb.append(String.format(Locale.US, "  |  test loss %.4f acc %6.2f%%", validationLoss, 100 * validationAccuracy));
+            sb.append(String.format(Locale.US, "  |  val loss %.4f acc %6.2f%%", validationLoss, 100 * validationAccuracy));
         }
         sb.append(String.format(Locale.US, "  |  %.1fs", seconds));
         System.out.println(sb);

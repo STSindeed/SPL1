@@ -5,6 +5,10 @@ import neuralforge.activation.Sigmoid;
 import neuralforge.activation.Softmax;
 import neuralforge.activation.Tanh;
 import neuralforge.cli.Cli;
+import neuralforge.cli.RunConfig;
+import neuralforge.cli.TrainingRun;
+import neuralforge.cli.ThreadsOption;
+import neuralforge.cli.UsageException;
 import neuralforge.cli.Suggestions;
 import neuralforge.data.ColumnProfile;
 import neuralforge.data.DataFormatException;
@@ -19,7 +23,11 @@ import neuralforge.gradcheck.GradientChecker;
 import neuralforge.gui.DigitApp;
 import neuralforge.init.HeInitializer;
 import neuralforge.init.XavierInitializer;
+import neuralforge.experiment.Benchmark;
+import neuralforge.experiment.MnistRecipe;
+import neuralforge.experiment.MnistTuning;
 import neuralforge.io.ModelIO;
+import neuralforge.math.Parallel;
 import neuralforge.layer.DenseLayer;
 import neuralforge.loss.CrossEntropy;
 import neuralforge.loss.MeanSquaredError;
@@ -51,7 +59,9 @@ public class Main{
         + "                  | optimizers [iris | mnist [trainLimit [epochs]]] | decay [trainLimit [epochs [optimizer [startRate]]]]\n"
         + "                  | regularize [trainLimit [epochs [l2 [dropout [patience]]]]]\n"
         + "                  | data [csvFile [targetColumn [epochs]]]\n"
+        + "                  | bench [quick] | tune [trainLimit [epochs]] | mnist-tuned [epochs]\n"
         + "                  | eval [modelFile] | gui [modelFile]]\n"
+        + "       any command or demo also takes --threads N (0 = all processors)\n"
         + "       Main train <config> | search <config> | predict <model> <csv> | evaluate <model> <csv> | inspect <model> | template | help [command]\n"
         + "optimizers: sgd, momentum, nesterov, rmsprop, adam\n"
         + "schedules: constant, step, exp, inverse, cosine";
@@ -60,7 +70,21 @@ public class Main{
 
     private static final String MNIST_FOLDER = "data/mnist/";
 
-    public static void main(String[] args){
+    public static void main(String[] originalArgs){
+
+        String[] args;
+        try{
+            ThreadsOption.Result option = ThreadsOption.extract(originalArgs);
+            args = option.getArgs();
+            if(option.getThreads() != null){
+                Parallel.setThreads(option.getThreads());
+            }
+        }catch(UsageException e){
+            System.err.println("error: " + e.getMessage());
+            System.exit(Cli.USAGE);
+            return;
+        }
+
         if(args.length > 0 && Cli.isCommand(args[0])){
             int code = Cli.run(args, System.out, System.err);
             if(code != Cli.OK){
@@ -104,6 +128,18 @@ public class Main{
             decayDemo(args);
             known = true;
         }
+        if(mode.equals("bench")){
+            benchDemo(args);
+            known = true;
+        }
+        if(mode.equals("tune")){
+            tuneDemo(args);
+            known = true;
+        }
+        if(mode.equals("mnist-tuned")){
+            mnistTunedDemo(args);
+            known = true;
+        }
         if(mode.equals("regularize")){
             regularizeDemo(args);
             known = true;
@@ -122,7 +158,7 @@ public class Main{
         }
 
         if(!known){
-            List<String> names = new ArrayList<>(Arrays.asList("all", "check", "xor", "blobs", "iris", "mnist", "optimizers", "decay", "regularize", "data", "eval", "gui"));
+            List<String> names = new ArrayList<>(Arrays.asList("all", "check", "xor", "blobs", "iris", "mnist", "optimizers", "decay", "regularize", "data", "bench", "tune", "mnist-tuned", "eval", "gui"));
             names.addAll(Cli.commandNames());
             System.out.println("unknown demo or command '" + mode + "'" + Suggestions.hint(mode, names));
             System.out.println(USAGE);
@@ -519,6 +555,136 @@ public class Main{
         System.out.println("validation loss while training");
         System.out.print(RegularizationComparison.formatValidationLoss(results, Math.max(1, epochs / 10)));
         System.out.println();
+    }
+
+    private static void benchDemo(String[] args){
+        System.out.println("== 11. benchmark ==");
+        boolean quick = args.length > 1 && args[1].equalsIgnoreCase("quick");
+        double seconds = quick ? 0.25 : 1.0;
+
+        int cores = Runtime.getRuntime().availableProcessors();
+        System.out.println("processors available to Java: " + cores);
+
+        List<Integer> counts = new ArrayList<>();
+        for(int t = 2; t <= cores; t *= 2){
+            counts.add(t);
+        }
+        if(cores > 1 && !counts.contains(cores)){
+            counts.add(cores);
+        }
+        int[] threadCounts = new int[counts.size()];
+        for(int i = 0; i < threadCounts.length; i++){
+            threadCounts[i] = counts.get(i);
+        }
+        if(threadCounts.length == 0){
+            System.out.println("only one processor, so the multi-threaded columns are left out");
+        }
+        System.out.println();
+
+        int[][] shapes = {{64, 784, 256}, {784, 64, 256}, {64, 256, 784}, {64, 256, 128}, {256, 784, 256}, {512, 512, 512}};
+        System.out.print(Benchmark.formatMultiply(Benchmark.multiply(shapes, threadCounts, seconds), threadCounts));
+        System.out.println();
+
+        int steps = quick ? 30 : 150;
+        List<Benchmark.StepResult> results = new ArrayList<>();
+        results.add(Benchmark.trainingStep("784-128-10", new int[]{784, 128, 10}, 64, steps, 1));
+        results.add(Benchmark.trainingStep("784-256-128-10", new int[]{784, 256, 128, 10}, 64, steps, 1));
+        results.add(Benchmark.trainingStep("784-512-256-10", new int[]{784, 512, 256, 10}, 64, steps, 1));
+        for(int t : threadCounts){
+            results.add(Benchmark.trainingStep("784-512-256-10", new int[]{784, 512, 256, 10}, 64, steps, t));
+        }
+        for(int t : threadCounts){
+            results.add(Benchmark.trainingStep("784-512-256-10", new int[]{784, 512, 256, 10}, 256, steps, t));
+        }
+        System.out.print(Benchmark.formatSteps(results, 60000));
+        System.out.println();
+    }
+
+    private static void tuneDemo(String[] args){
+        System.out.println("== 12. tuning MNIST ==");
+        int trainLimit = 20000;
+        int epochs = 8;
+        try{
+            if(args.length > 1){
+                trainLimit = Integer.parseInt(args[1]);
+            }
+            if(args.length > 2){
+                epochs = Integer.parseInt(args[2]);
+            }
+        }catch(NumberFormatException e){
+            System.out.println(USAGE);
+            return;
+        }
+        if(trainLimit < 1000 || epochs < 1){
+            System.out.println("trainLimit must be at least 1000 and epochs at least 1");
+            return;
+        }
+
+        String[] files = findMnistFiles();
+        if(files == null){
+            return;
+        }
+        Dataset all = DatasetLoader.fromIdx(files[0], files[1], trainLimit, 10);
+
+        Dataset[] parts = all.stratifiedSplit(0.25, new Random(5));
+        System.out.println(parts[0].size() + " training and " + parts[1].size() + " validation images, " + epochs + " epochs for every recipe, "
+            + Parallel.getThreads() + " thread(s)");
+        System.out.println();
+
+        List<MnistTuning.Result> results = MnistTuning.compare(parts[0], parts[1], MnistTuning.ladder(epochs), 2026, System.out);
+        System.out.println();
+        System.out.print(MnistTuning.formatTable(results));
+        System.out.println();
+    }
+
+    private static void mnistTunedDemo(String[] args){
+        System.out.println("== 13. tuned MNIST model ==");
+        int epochs = 30;
+        try{
+            if(args.length > 1){
+                epochs = Integer.parseInt(args[1]);
+            }
+        }catch(NumberFormatException e){
+            System.out.println(USAGE);
+            return;
+        }
+        if(epochs < 1){
+            System.out.println("epochs must be at least 1");
+            return;
+        }
+
+        String[] files = findMnistFiles();
+        if(files == null){
+            return;
+        }
+        Dataset all = DatasetLoader.fromIdx(files[0], files[1], 0, 10);
+        Dataset test = DatasetLoader.fromIdx(files[2], files[3], 0, 10);
+        Dataset[] parts = all.stratifiedSplit(5000.0 / all.size(), new Random(5));
+        Dataset train = parts[0];
+        Dataset validation = parts[1];
+
+        MnistRecipe recipe = MnistTuning.best(epochs);
+        System.out.println("recipe: " + recipe.describe());
+        System.out.println(train.size() + " training images, " + validation.size() + " validation images (to watch the progress), "
+            + test.size() + " test images (looked at once, at the end), " + Parallel.getThreads() + " thread(s)");
+
+        RunConfig config = recipe.toRunConfig(2026, 1);
+        long start = System.nanoTime();
+        TrainingRun.Fitted fitted = TrainingRun.fit(config, train, validation, config.getPrintEvery(), null, recipe.newAugmenter(2027));
+        double seconds = (System.nanoTime() - start) / 1e9;
+        System.out.println(String.format(Locale.US, "training took %.0f s", seconds));
+
+        NeuralNetwork net = fitted.getNetwork();
+        ModelIO.save(net, MODEL_PATH);
+        System.out.println("model saved to " + MODEL_PATH);
+        fitted.getHistory().saveCsv("results/mnist_tuned_history.csv");
+
+        Evaluation result = fitted.getTrainer().evaluate(test);
+        ConfusionMatrix matrix = ConfusionMatrix.of(test.getLabels(), result.getPredictions(), test.classCount());
+        System.out.print(matrix.format(test.getClassNames()));
+        System.out.print(matrix.report(test.getClassNames()));
+        System.out.println(String.format(Locale.US, "test accuracy %.2f%% (%d of %d images right)", 100 * result.getAccuracy(),
+            Math.round(result.getAccuracy() * test.size()), test.size()));
     }
 
     private static void dataDemo(String[] args){

@@ -103,33 +103,98 @@ public class Matrix{
         return sum;
     }
 
+    public double[] toArray(){
+        return data.clone();
+    }
+
+    private static long parallelMinWork = 200000;
+
+    private static final int MIN_ROWS_PER_TASK = 4;
+
+    private static final int K_BLOCK = 64;
+
+    private static final int TRANSPOSE_TILE = 32;
+
+    static void setParallelMinWork(long work){
+        parallelMinWork = work;
+    }
+
+    static long getParallelMinWork(){
+        return parallelMinWork;
+    }
+
     public Matrix multiply(Matrix other){
         if(this.cols != other.rows){
             throw new IllegalArgumentException("cannot multiply " + shape() + " with " + other.shape());
         }
 
-        int n = this.rows;
-        int m = this.cols;
-        int p = other.cols;
+        final int n = this.rows;
+        final int m = this.cols;
+        final int p = other.cols;
+        final double[] a = this.data;
+        final double[] b = other.data;
 
-        Matrix result = new Matrix(n, p);
+        final Matrix result = new Matrix(n, p);
+        final double[] c = result.data;
 
-        for(int i = 0; i < n; i++){
-            for(int k = 0; k < m; k++){
-                double a = this.data[i * m + k];
-                for(int j = 0; j < p; j++){
-                    result.data[i * p + j] += a * other.data[k * p + j];
-                }
-            }
+        if(Parallel.getThreads() > 1 && (long) n * m * p >= parallelMinWork){
+            Parallel.forRange(n, MIN_ROWS_PER_TASK, (from, to) -> multiplyRows(a, b, c, from, to, m, p));
+        }else{
+            multiplyRows(a, b, c, 0, n, m, p);
         }
         return result;
     }
 
+    private static void multiplyRows(double[] a, double[] b, double[] c, int rowFrom, int rowTo, int m, int p){
+        for(int blockStart = 0; blockStart < m; blockStart += K_BLOCK){
+            int blockEnd = Math.min(blockStart + K_BLOCK, m);
+
+            for(int i = rowFrom; i < rowTo; i++){
+                int cRow = i * p;
+                int aRow = i * m;
+
+                int k = blockStart;
+                for(; k + 3 < blockEnd; k += 4){
+                    double a0 = a[aRow + k];
+                    double a1 = a[aRow + k + 1];
+                    double a2 = a[aRow + k + 2];
+                    double a3 = a[aRow + k + 3];
+                    int b0 = k * p;
+                    int b1 = b0 + p;
+                    int b2 = b1 + p;
+                    int b3 = b2 + p;
+                    for(int j = 0; j < p; j++){
+                        double sum = c[cRow + j];
+                        sum += a0 * b[b0 + j];
+                        sum += a1 * b[b1 + j];
+                        sum += a2 * b[b2 + j];
+                        sum += a3 * b[b3 + j];
+                        c[cRow + j] = sum;
+                    }
+                }
+
+                for(; k < blockEnd; k++){
+                    double x = a[aRow + k];
+                    int bRow = k * p;
+                    for(int j = 0; j < p; j++){
+                        c[cRow + j] += x * b[bRow + j];
+                    }
+                }
+            }
+        }
+    }
+
     public Matrix transpose(){
         Matrix result = new Matrix(cols, rows);
-        for(int i = 0; i < rows; i++){
-            for(int j = 0; j < cols; j++){
-                result.data[j * rows + i] = this.data[i * cols + j];
+        for(int ii = 0; ii < rows; ii += TRANSPOSE_TILE){
+            int iEnd = Math.min(ii + TRANSPOSE_TILE, rows);
+            for(int jj = 0; jj < cols; jj += TRANSPOSE_TILE){
+                int jEnd = Math.min(jj + TRANSPOSE_TILE, cols);
+                for(int i = ii; i < iEnd; i++){
+                    for(int j = jj; j < jEnd; j++){
+                        result.data[j * rows + i] = this.data[i * cols + j];
+                    }
+                }
             }
         }
         return result;

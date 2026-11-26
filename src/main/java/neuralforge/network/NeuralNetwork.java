@@ -111,7 +111,8 @@ public class NeuralNetwork{
 
         Matrix gradient = loss.gradient(predicted, target);
         for(int i = layers.size() - 1; i >= 0; i--){
-            gradient = layers.get(i).backward(gradient);
+
+            gradient = layers.get(i).backward(gradient, i > 0);
         }
 
         if(l2 > 0.0){
