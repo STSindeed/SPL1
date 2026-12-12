@@ -58,7 +58,9 @@ window where you draw a digit and the network tells you which digit it is.
 - **Metrics:** accuracy, confusion matrix, precision, recall, F1, top-k accuracy,
   most common mistakes
 - **Model save and load** in its own binary format with a checksum
-- **Digit recognizer window:** draw a digit with the mouse, press Predict
+- **Digit recognizer window:** draw a digit with the mouse and the answer appears while you draw, with a bar
+  for the probability of every digit, automatic centering of the drawing like in MNIST, and a second page
+  with the training curve (loss, accuracy, learning rate) of the model
 
 ## Requirements
 
@@ -112,7 +114,7 @@ to a bigger value, for example `JAVA_OPTS=-Xmx4g ./build.sh run mnist`
 | `run inspect <model>` / `run template` | shows a saved model / prints an example config | |
 | `run data [csv [target [epochs]]]` | data handling on any CSV with a header, then trains a network on it | `data/messy_customers.csv` |
 | `run eval [file]`                         | loads a saved model and measures it on the 10000 test images         | MNIST files, model |
-| `run gui [file]`                          | opens the window where you draw a digit                              | model              |
+| `run gui [file]`                          | opens the window: draw a digit, and look at the training curve       | model              |
 
 Optimizers: `sgd`, `momentum`, `nesterov`, `rmsprop`, `adam`.
 Schedules: `constant`, `step`, `exp`, `inverse`, `cosine`.
@@ -142,7 +144,40 @@ somewhere else first if you want to keep it.
 
     ./build.sh run mnist 0 10 adam cosine   # train on all images, save the model
     ./build.sh run eval                     # check the saved model: accuracy, confusion matrix
-    ./build.sh run gui                      # draw digits (left mouse button), Clear, Predict
+    ./build.sh run gui                      # draw digits (left mouse button), the answer appears at once
+
+## The window
+
+`run gui` opens a window with two pages.
+
+**Recognize.** Draw a digit with the left mouse button. The answer appears while you draw, and again as soon as you
+let go of the button. The right side of the page shows
+
+- the answer as a big digit (blue when the network is sure, grey below 60% confidence),
+- the picture that the network really received, 3 times enlarged, so you can see what the centering did,
+- one bar for every digit with its probability, the bar of the answer in blue (the bars slide to their new length),
+- the confidence, and the runner-up digit with its probability.
+
+Two check boxes: **Live prediction** (when it is off, the answer comes only when you press Predict) and
+**Auto-center** (see below). **Clear** empties the canvas.
+
+*Auto-center* does with your drawing what was done to every MNIST picture: the digit is zoomed so that its longer side
+is 20 pixels (of 28), and then moved so that its center of mass is in the middle of the picture. Both numbers were
+measured on the 10000 test images (center of mass at (14.008, 13.993), longer side 20.00 pixels on average). The drawing
+on the canvas is not changed, only the copy that goes to the network. The zoom is limited to 0.4 to 3 times, so a
+single dot is not blown up to a digit. See `DigitCentering`, and the numbers in the section "Centering of hand-drawn digits".
+
+**Training curve.** The loss and the accuracy of every epoch on the training and on the validation data, and the
+learning rate of every epoch, one chart at a time (three buttons). Moving the mouse over the chart shows the numbers of the
+nearest epoch. A dashed line marks the epoch with the best validation accuracy. Under the chart: the number of epochs, the
+training time, the last and the best validation accuracy, and the last losses.
+
+The chart shows a history file as written by the training demos. At the start the window looks in
+`results/mnist_tuned_history.csv` and `results/mnist_history.csv` and takes the one that was written at the same time as
+the model file (both demos write the model to `models/mnist.nfm`, so the file that is closest in time belongs to it). The
+button **Open history...** loads any other history file, for example one written by `run train` with `output.history` set.
+A file that is not a history, or a broken one, gets a message that says what is wrong. `results/` is not committed, so train
+a model first (`run mnist-tuned`) if there is nothing to show.
 
 ## Data
 
@@ -280,7 +315,29 @@ Top-3 accuracy is 99.95%. The digit 9 has the lowest recall (98.1%), it is most 
 The target of the plan was 97%; this model is at 99%. The earlier plain models of this project (SGD, one hidden layer)
 are around 97.7%. Picture augmentation is a form of regularization that fits pictures. It should also help with
 hand-drawn digits in the GUI that are not exactly centred, because they look like the shifted pictures the model was
-trained on (this has not been measured).
+trained on. The window also centers the drawing itself before the network sees it, see the next section.
+
+## Centering of hand-drawn digits
+
+The tuned model was tested on the 10000 MNIST test pictures after they were moved and resized by random amounts, like a
+careless drawing, once as they are and once after `DigitCentering` (the same model, nothing retrained). Every picture got
+its own random shift (up to the given number of pixels, in both directions), zoom and turn:
+
+| Change made to every test picture           | Without centering | With centering |
+|---------------------------------------------|-------------------|----------------|
+| none                                        | 99.05%            | 99.12%         |
+| shifted by up to 3 pixels                   | 98.20%            | 99.01%         |
+| shifted by up to 5 pixels                   | 85.06%            | 98.97%         |
+| shifted by up to 7 pixels                   | 57.75%            | 98.45%         |
+| 50% to 70% of the size, shifted up to 5     | 41.71%            | 98.76%         |
+| 120% to 160% of the size, shifted up to 5   | 77.59%            | 95.73%         |
+| 43% to 58% of the size, no shift            | 56.00%            | 98.52%         |
+| turned by up to 25 degrees                  | 97.66%            | 97.19%         |
+
+Centering helps a lot when the digit is in the wrong place or has the wrong size, it does not hurt a picture that is already
+right, and it costs half a point when the digit is turned (the zoom blurs the picture a little, and centering cannot fix a tilt).
+This test moves real MNIST pictures by computer. It is not a test with digits that people drew, and drawn digits have another
+stroke, so the numbers are a guide and not a promise.
 
 ## Hyperparameter search
 
@@ -368,7 +425,7 @@ All settings are in `DataOptions`, for example
 
     ./build.sh test
 
-runs all 65 test classes. They use a small test runner of our own
+runs all 74 test classes. They use a small test runner of our own
 (`TestHelper`), no JUnit. Every class prints how many checks passed and failed.
 The script runs all classes even if one fails, lists the failed ones at the end
 and exits with an error.
@@ -400,6 +457,15 @@ one), reading and sampling every kind of value (a log draw really is log-uniform
 random candidates, the search settings and their error messages, cross-validation (the preprocessing is fitted
 inside every fold, the standard deviation), a complete search (a candidate's score is reproduced by hand, ranking
 and ties, skipped candidates, the final test, the files), and the search command.
+
+The window tests check the centering (the center of mass and the bounding box on hand-made pictures, that the same
+digit drawn in different places gives exactly the same picture after centering, the zoom limits, empty pictures), the
+choice of the axis numbers, the bars (values cut to 0..1, the best bar, the slide), the mouse events of the drawing area
+sent in by the tests (the left button draws, other buttons do not, one call for the press and one for the release), the
+answer of the window while drawing (the wait before a live answer, the immediate answer on release, Clear stopping a
+wait, the check boxes), reading history files back (also with another column order, empty cells and wrong files), finding
+the history of a model, and the chart (the position of every epoch and its inverse, the colours that are painted, gaps and
+NaN values, runs without validation data).
 
 The regularization tests check the dropout mask (values, share of dropped neurons,
 average output), the dropout gradient against a numerical gradient with a fixed mask,
@@ -439,13 +505,13 @@ stopping rule with made-up loss curves, including restoring the best weights.
                                             column profiling, task detection, data pipeline,
                                             labeled rows (the split that cross-validation reuses)
         preprocess/                         standard and min-max scalers, imputer, one-hot encoder
-        training/                           training loop, evaluation, history, early stopping
+        training/                           training loop, evaluation, history (and reading it back), early stopping
         experiment/                         comparison of optimizers, schedules and regularization,
                                             benchmark, MNIST recipes and tuning
         metrics/                            confusion matrix, top-k accuracy
         io/                                 saving and loading models, model bundle (model + preprocessor),
                                             safe text file writing
-        gui/                                the digit recognizer window
+        gui/                                the window: drawing, centering, probability bars, training curve
     src/test/java/neuralforge/              tests, one test class per main class
     out/                                    compiled classes (not committed)
 
@@ -467,8 +533,11 @@ best epoch are put back.
 At the start of every epoch the trainer tells the optimizer which epoch begins, so
 an optimizer with a learning rate schedule can switch to the rate of that epoch.
 
-The window draws directly on a 28 x 28 grid, the same size as an MNIST image, so
-what is shown on the screen is exactly what the network gets as input.
+The window draws directly on a 28 x 28 grid, the same size as an MNIST image. A prediction goes
+
+    canvas pixels -> DigitCentering (if Auto-center is on) -> DigitClassifier -> Prediction -> bars and labels
+
+and the picture after the centering is shown as "network input", so what the network gets is always visible.
 
 ## Results
 
@@ -559,9 +628,9 @@ is the data handling, not the score.
 
 ## Known limits
 
-- Digits that are drawn small, off-center or in an unusual style are not always
-  recognized. MNIST digits are centered by their center of mass, and the window
-  does not do that yet.
+- Digits that are drawn in an unusual style, or turned, are not always recognized. The window centers and zooms
+  the drawing (see "The window"), but it does not straighten a tilted digit.
+- The training curve page shows a finished training from a file. It does not show a training that is still running.
 - Only dense layers. Training runs on one CPU thread.
 - The optimizer state is not saved with the model, so training cannot be resumed
   exactly where it stopped. L2, dropout and early stopping are training settings only,
@@ -588,5 +657,4 @@ is the data handling, not the score.
 
 ## Planned
 
-A faster optimizer update on several threads,
-the GUI polish of the last weeks (centering, probability bars, live prediction, training curve), a training report, and tests on more datasets.
+A faster optimizer update on several threads, a training report, and tests on more datasets.
