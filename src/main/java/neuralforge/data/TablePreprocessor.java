@@ -48,6 +48,12 @@ public class TablePreprocessor{
                 continue;
             }
             ColumnProfile profile = profiles[c];
+
+            if(options.isIgnored(profile.getName())){
+                dropped.add(profile.getName() + ": ignored, as asked in data.ignore");
+                report.info("column '" + profile.getName() + "' is ignored, as asked in data.ignore");
+                continue;
+            }
             String reason = dropReason(profile);
             if(reason != null){
                 dropped.add(profile.getName() + ": " + reason);
@@ -202,7 +208,6 @@ public class TablePreprocessor{
                 String text = table.get(used[i], column);
                 String key;
                 if(options.isMissing(text)){
-
                     key = categoryHasMissing.get(k) ? MISSING_CATEGORY : null;
                     if(key == null){
                         unexpectedMissing++;
@@ -302,7 +307,6 @@ public class TablePreprocessor{
             return "it has the same value in every row";
         }
         if(p.getType() == ColumnType.CATEGORICAL && p.getDistinctCount() > options.getMaxCategories()){
-
             if(p.getDistinctCount() >= 0.9 * p.getKnownCount()){
                 return "almost every value is different (" + p.getDistinctCount() + " distinct values), it looks like an identifier or free text";
             }

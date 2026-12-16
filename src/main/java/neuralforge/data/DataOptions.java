@@ -1,7 +1,10 @@
 package neuralforge.data;
 
 import neuralforge.preprocess.Imputer;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -11,6 +14,8 @@ public class DataOptions{
 
     private final Set<String> categoricalColumns = new HashSet<>();
     private final Set<String> numericColumns = new HashSet<>();
+
+    private final Set<String> ignoredColumns = new LinkedHashSet<>();
 
     private Imputer.Strategy imputation = Imputer.Strategy.MEDIAN;
 
@@ -50,6 +55,13 @@ public class DataOptions{
     public DataOptions numeric(String... columnNames){
         for(String name : columnNames){
             numericColumns.add(name);
+        }
+        return this;
+    }
+
+    public DataOptions ignore(String... columnNames){
+        for(String name : columnNames){
+            ignoredColumns.add(name);
         }
         return this;
     }
@@ -124,8 +136,8 @@ public class DataOptions{
         return this;
     }
 
-    public java.util.List<String> getExtraMissingTokens(){
-        java.util.List<String> tokens = new java.util.ArrayList<>(extraMissing);
+    public List<String> getExtraMissingTokens(){
+        List<String> tokens = new java.util.ArrayList<>(extraMissing);
         java.util.Collections.sort(tokens);
         return tokens;
     }
@@ -145,6 +157,36 @@ public class DataOptions{
 
     public boolean isForcedNumeric(String name){
         return numericColumns.contains(name);
+    }
+
+    public boolean isIgnored(String name){
+        return ignoredColumns.contains(name);
+    }
+
+    public void checkColumns(String[] header, String targetName){
+        List<String> names = Arrays.asList(header);
+        checkExist("categorical", categoricalColumns, names);
+        checkExist("numeric", numericColumns, names);
+        checkExist("ignore", ignoredColumns, names);
+
+        if(ignoredColumns.contains(targetName)){
+            throw new DataFormatException("the target column '" + targetName + "' is in data.ignore. The target cannot be ignored, it is what the model learns");
+        }
+        for(String name : ignoredColumns){
+            if(categoricalColumns.contains(name) || numericColumns.contains(name)){
+                throw new DataFormatException("the column '" + name + "' is in data.ignore and also in data.categorical or data.numeric. "
+                    + "An ignored column is not used at all, so it cannot be given a type");
+            }
+        }
+    }
+
+    private static void checkExist(String setting, Set<String> wanted, List<String> header){
+        for(String name : wanted){
+            if(!header.contains(name)){
+                throw new DataFormatException("data." + setting + " names a column that does not exist: '" + name + "'. The columns are " + header
+                    + ". Column names must be written exactly as in the header of the file");
+            }
+        }
     }
 
     public Imputer.Strategy getImputation(){

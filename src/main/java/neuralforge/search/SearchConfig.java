@@ -52,7 +52,6 @@ public class SearchConfig{
     }
 
     public static SearchConfig fromConfigFile(ConfigFile file){
-
         ConfigFile baseFile = file.without("search.", "space.");
         RunConfig baseRun = RunConfig.fromConfigFile(baseFile);
 
@@ -76,6 +75,10 @@ public class SearchConfig{
                 throw new ConfigException(entry.getWhere() + ": " + entry.getKey() + " uses '" + spec.getKind().name().toLowerCase(Locale.ROOT)
                     + "', which has endlessly many values, so grid search cannot try them all. Give the values to try, for example "
                     + "'grid 0.001 | 0.01 | 0.1' or 'range lo hi step', or set search.mode = random");
+            }
+
+            for(String value : spec.probeValues()){
+                RunConfig.checkSetting(key, value, entry.getWhere());
             }
             space.add(key, spec);
         }

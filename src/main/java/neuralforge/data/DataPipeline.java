@@ -18,13 +18,27 @@ public final class DataPipeline{
         return prepare(table, targetColumn, options);
     }
 
+    private static final int MIN_TRAIN_ROWS = 5;
+
     public static PreparedData prepare(CsvTable table, int targetColumn, DataOptions options){
         DataReport report = new DataReport();
+
+        String[] header = table.getHeader();
+        int target = targetColumn < 0 ? header.length + targetColumn : targetColumn;
+        if(target >= 0 && target < header.length){
+            options.checkColumns(header, header[target]);
+        }
+
         LabeledRows labeled = LabeledRows.of(table, targetColumn, options, report);
 
         int[][] split = labeled.split(options.getTestFraction(), options.getSeed());
         int[] trainRows = split[0];
         int[] testRows = split[1];
+        if(trainRows.length < MIN_TRAIN_ROWS){
+            throw new DataFormatException(String.format(Locale.US, "a test fraction of %.2f leaves only %d of the %d usable rows for training, "
+                + "at least %d are needed. Lower data.test_fraction or use more rows", options.getTestFraction(), trainRows.length,
+                trainRows.length + testRows.length, MIN_TRAIN_ROWS));
+        }
         report.info(String.format(Locale.US, "split into %d training and %d test rows (test fraction %.2f, seed %d)",
             trainRows.length, testRows.length, options.getTestFraction(), options.getSeed()));
 

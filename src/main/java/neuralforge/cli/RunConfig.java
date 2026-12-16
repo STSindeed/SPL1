@@ -27,6 +27,7 @@ public class RunConfig{
         SETTERS.put("data.missing_tokens", (c, e) -> c.missingTokens = asList(e));
         SETTERS.put("data.categorical", (c, e) -> c.categorical = asList(e));
         SETTERS.put("data.numeric", (c, e) -> c.numeric = asList(e));
+        SETTERS.put("data.ignore", (c, e) -> c.ignore = asList(e));
         SETTERS.put("data.impute", (c, e) -> c.impute = Imputer.Strategy.valueOf(asChoice(e, new String[]{"mean", "median"}).toUpperCase(Locale.ROOT)));
         SETTERS.put("data.missing_indicators", (c, e) -> c.missingIndicators = asBool(e));
         SETTERS.put("data.scale", (c, e) -> c.scale = asBool(e));
@@ -64,6 +65,7 @@ public class RunConfig{
     private long dataSeed = 42;
     private List<String> missingTokens = new ArrayList<>();
     private List<String> categorical = new ArrayList<>();
+    private List<String> ignore = new ArrayList<>();
     private List<String> numeric = new ArrayList<>();
     private Imputer.Strategy impute = Imputer.Strategy.MEDIAN;
     private boolean missingIndicators = false;
@@ -135,7 +137,22 @@ public class RunConfig{
                 throw new ConfigException(file.getSource() + ": the column '" + name + "' is in both data.categorical and data.numeric");
             }
         }
+        for(String name : config.ignore){
+            if(config.categorical.contains(name) || config.numeric.contains(name)){
+                throw new ConfigException(file.getSource() + ": the column '" + name + "' is in data.ignore and also in data.categorical or data.numeric");
+            }
+        }
         return config;
+    }
+
+    public static void checkSetting(String key, String value, String where){
+        Setter setter = SETTERS.get(key);
+        if(setter == null){
+            throw new ConfigException(where + ": '" + key + "' is not a setting");
+        }
+        ConfigFile scratch = ConfigFile.parse("", where);
+        scratch.set(key, value, where);
+        setter.set(new RunConfig(), scratch.get(key));
     }
 
     private static ConfigException fail(ConfigFile.Entry e, String problem){
@@ -241,7 +258,8 @@ public class RunConfig{
             .testFraction(testFraction).seed(dataSeed).imputation(impute).missingIndicators(missingIndicators).scale(scale)
             .ignoreCase(ignoreCase).maxCategories(maxCategories).maxClasses(maxClasses).maxMissingFraction(maxMissingFraction)
             .badNumbersAsMissing(badNumbersAsMissing).forceClassification(forceClassification)
-            .categorical(categorical.toArray(new String[0])).numeric(numeric.toArray(new String[0]));
+            .categorical(categorical.toArray(new String[0])).numeric(numeric.toArray(new String[0]))
+            .ignore(ignore.toArray(new String[0]));
         for(String token : missingTokens){
             options.missingToken(token);
         }
@@ -255,7 +273,11 @@ public class RunConfig{
     public String describe(){
         StringBuilder sb = new StringBuilder();
         sb.append("data:     ").append(dataFile).append(", target ").append(target == null ? "(last column)" : target)
-            .append(", test fraction ").append(testFraction).append("\n");
+            .append(", test fraction ").append(testFraction);
+        if(!ignore.isEmpty()){
+            sb.append(", ignoring ").append(ignore);
+        }
+        sb.append("\n");
         sb.append("model:    hidden ").append(hidden.isEmpty() ? "none" : hidden.toString()).append(", ").append(activation)
             .append(", dropout ").append(dropout).append(", l2 ").append(l2).append("\n");
         sb.append("training: ").append(epochs).append(" epochs, batch ").append(batchSize).append(", ").append(optimizer)
@@ -282,6 +304,7 @@ public class RunConfig{
             "# missing_tokens = none, -          # more texts that mean 'missing' (empty, ?, NA, N/A, NaN, null always do)",
             "# categorical = zip_code            # columns to treat as categories even if they hold numbers",
             "# numeric = rating                  # columns to treat as numbers even if they look like categories",
+            "# ignore = customer_id, answer_copy # columns the model must not use: ids, names, copies of the target",
             "impute = median                     # how holes in numbers are filled: median or mean",
             "missing_indicators = false          # add a 0/1 column telling which numbers were missing",
             "scale = true                        # scale numbers to mean 0 and standard deviation 1",
@@ -415,6 +438,10 @@ public class RunConfig{
 
     public List<String> getCategorical(){
         return new ArrayList<>(categorical);
+    }
+
+    public List<String> getIgnore(){
+        return new ArrayList<>(ignore);
     }
 
     public List<String> getNumeric(){

@@ -175,6 +175,16 @@ public class ParamSpec{
         return new ArrayList<>(values);
     }
 
+    public List<String> probeValues(){
+        if(isFinite()){
+            return values();
+        }
+        if(kind == Kind.INT){
+            return Arrays.asList(String.valueOf((long) low), String.valueOf((long) high));
+        }
+        return Arrays.asList(format(low), format(high));
+    }
+
     public String sample(Random rng){
         switch(kind){
             case GRID:
