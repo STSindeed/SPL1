@@ -107,7 +107,15 @@ public class Imputer{
         for(double value : values){
             sum += value;
         }
-        return sum / values.length;
+        double mean = sum / values.length;
+
+        if(Double.isInfinite(mean) || Double.isNaN(mean)){
+            mean = 0.0;
+            for(double value : values){
+                mean += value / values.length;
+            }
+        }
+        return mean;
     }
 
     private static double median(double[] values){

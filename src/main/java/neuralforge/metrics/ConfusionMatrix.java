@@ -164,6 +164,10 @@ public class ConfusionMatrix{
         return sb.toString();
     }
 
+    private static String number(double value, boolean known){
+        return known ? String.format(Locale.US, "%.3f", value) : "-";
+    }
+
     public String report(String[] classNames){
         checkNames(classNames);
 
@@ -175,8 +179,11 @@ public class ConfusionMatrix{
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("%-" + nameWidth + "s  %9s  %6s  %6s  %7s\n", "class", "precision", "recall", "f1", "support"));
         for(int c = 0; c < classCount; c++){
-            sb.append(String.format(Locale.US, "%-" + nameWidth + "s  %9.3f  %6.3f  %6.3f  %7d\n",
-                classNames[c], precision(c), recall(c), f1(c), support(c)));
+            boolean precisionKnown = predictedAs(c) > 0;
+            boolean recallKnown = support(c) > 0;
+            sb.append(String.format(Locale.US, "%-" + nameWidth + "s  %9s  %6s  %6s  %7d\n",
+                classNames[c], number(precision(c), precisionKnown), number(recall(c), recallKnown),
+                number(f1(c), precisionKnown && recallKnown), support(c)));
         }
         sb.append(String.format(Locale.US, "accuracy %.4f   macro f1 %.4f   samples %d\n", accuracy(), macroF1(), total));
         return sb.toString();

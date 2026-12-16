@@ -17,6 +17,8 @@ public class CsvReader{
 
     private static final int SAMPLE_LINES = 20;
 
+    private static final int MAX_QUOTED_LINES = 1000;
+
     private CsvReader(){
     }
 
@@ -50,7 +52,22 @@ public class CsvReader{
                     continue;
                 }
 
-                String[] fields = parseLine(line, delimiter, lineNumber);
+                int startLine = lineNumber;
+                String[] fields = null;
+                int joined = 0;
+                while(fields == null){
+                    try{
+                        fields = parseLine(line, delimiter, startLine);
+                    }catch(UnclosedQuoteException e){
+                        String next = reader.readLine();
+                        if(next == null || joined >= MAX_QUOTED_LINES){
+                            throw e;
+                        }
+                        lineNumber++;
+                        joined++;
+                        line = line + "\n" + next;
+                    }
+                }
 
                 if(expected == -1){
                     expected = fields.length;
@@ -59,15 +76,14 @@ public class CsvReader{
                         continue;
                     }
                 }else if(fields.length != expected){
-                    throw new DataFormatException("line " + lineNumber + " has " + fields.length + " fields but the first line has " + expected
+                    throw new DataFormatException("line " + startLine + " has " + fields.length + " fields but the first line has " + expected
                         + ". Look for a missing or extra delimiter, or a text value that contains the delimiter but is not in quotes");
                 }
 
                 rows.add(fields);
-                lineNumbers.add(lineNumber);
+                lineNumbers.add(startLine);
             }
         }catch(CharacterCodingException e){
-
             throw new DataFormatException(path + " is not a plain text file (it is not valid UTF-8). "
                 + "If it is an Excel file, save it as CSV UTF-8 first");
         }catch(IOException e){
@@ -97,6 +113,15 @@ public class CsvReader{
                     line = line.substring(1);
                 }
                 if(!line.trim().isEmpty()){
+                    int joined = 0;
+                    while(quoteCount(line) % 2 == 1 && joined < MAX_QUOTED_LINES){
+                        String next = reader.readLine();
+                        if(next == null){
+                            break;
+                        }
+                        line = line + "\n" + next;
+                        joined++;
+                    }
                     sample.add(line);
                 }
             }
@@ -144,6 +169,16 @@ public class CsvReader{
         return Files.newBufferedReader(file, StandardCharsets.UTF_8);
     }
 
+    private static int quoteCount(String line){
+        int count = 0;
+        for(int i = 0; i < line.length(); i++){
+            if(line.charAt(i) == '"'){
+                count++;
+            }
+        }
+        return count;
+    }
+
     private static int countOutsideQuotes(String line, char target){
         int count = 0;
         boolean inQuotes = false;
@@ -156,6 +191,15 @@ public class CsvReader{
             }
         }
         return count;
+    }
+
+    static final class UnclosedQuoteException extends DataFormatException{
+
+        private static final long serialVersionUID = 1L;
+
+        UnclosedQuoteException(String message){
+            super(message);
+        }
     }
 
     static String[] parseLine(String line, char delimiter, int lineNumber){
@@ -208,7 +252,7 @@ public class CsvReader{
         }
 
         if(inQuotes){
-            throw new DataFormatException("line " + lineNumber + ": a quote is opened but never closed");
+            throw new UnclosedQuoteException("line " + lineNumber + ": a quote is opened but never closed");
         }
 
         fields.add(wasQuoted ? current.toString() : current.toString().trim());

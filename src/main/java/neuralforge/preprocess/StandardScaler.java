@@ -30,10 +30,48 @@ public class StandardScaler implements Scaler{
             }
             std[j] = Math.sqrt(squares / rows);
 
+            if(!isUsable(mean[j]) || !isUsable(std[j])){
+                mean[j] = safeMean(data, j);
+                std[j] = safeStd(data, j, mean[j]);
+            }
+
             if(std[j] < MIN_STD){
                 std[j] = 1.0;
             }
         }
+    }
+
+    private static boolean isUsable(double value){
+        return !Double.isNaN(value) && !Double.isInfinite(value);
+    }
+
+    private static double safeMean(Matrix data, int column){
+        double mean = 0.0;
+        for(int i = 0; i < data.rows(); i++){
+            mean += data.get(i, column) / data.rows();
+        }
+        return mean;
+    }
+
+    private static double safeStd(Matrix data, int column, double mean){
+        int rows = data.rows();
+
+        double largestHalf = 0.0;
+        for(int i = 0; i < rows; i++){
+            largestHalf = Math.max(largestHalf, Math.abs(data.get(i, column) * 0.5 - mean * 0.5));
+        }
+        if(largestHalf == 0.0){
+            return 0.0;
+        }
+
+        double squares = 0.0;
+        for(int i = 0; i < rows; i++){
+            double ratio = (data.get(i, column) * 0.5 - mean * 0.5) / largestHalf;
+            squares += ratio * ratio;
+        }
+        double std = 2.0 * largestHalf * Math.sqrt(squares / rows);
+
+        return Double.isInfinite(std) ? Double.MAX_VALUE : std;
     }
 
     @Override
@@ -42,7 +80,13 @@ public class StandardScaler implements Scaler{
         Matrix result = new Matrix(data.rows(), data.cols());
         for(int i = 0; i < data.rows(); i++){
             for(int j = 0; j < data.cols(); j++){
-                result.set(i, j, (data.get(i, j) - mean[j]) / std[j]);
+                double x = data.get(i, j);
+                double z = (x - mean[j]) / std[j];
+
+                if(Double.isInfinite(z) || Double.isNaN(z)){
+                    z = (x * 0.5 - mean[j] * 0.5) / (std[j] * 0.5);
+                }
+                result.set(i, j, z);
             }
         }
         return result;
