@@ -4,6 +4,7 @@ import neuralforge.data.CsvReader;
 import neuralforge.data.CsvTable;
 import neuralforge.data.DataReport;
 import neuralforge.data.TableProfiler;
+import neuralforge.experiment.DatasetSuite;
 import neuralforge.io.ModelBundle;
 import neuralforge.metrics.ConfusionMatrix;
 import neuralforge.search.HyperparameterSearch;
@@ -31,7 +32,7 @@ public final class Cli{
     public static final int USAGE = 2;
     public static final int BUG = 3;
 
-    private static final String[] COMMANDS = {"train", "search", "predict", "evaluate", "inspect", "template", "help"};
+    private static final String[] COMMANDS = {"train", "search", "predict", "evaluate", "inspect", "template", "suite", "help"};
 
     private Cli(){
     }
@@ -64,6 +65,8 @@ public final class Cli{
                     return inspect(args, out);
                 case "template":
                     return template(args, out);
+                case "suite":
+                    return suite(args, out);
                 case "help":
                 case "-h":
                 case "--help":
@@ -76,7 +79,6 @@ public final class Cli{
             err.println("run 'help' to see the commands");
             return USAGE;
         }catch(IllegalArgumentException e){
-
             err.println("error: " + e.getMessage());
             return PROBLEM;
         }catch(UncheckedIOException e){
@@ -254,6 +256,31 @@ public final class Cli{
         return OK;
     }
 
+    private static int suite(String[] args, PrintStream out){
+        ArgParser.Parsed parsed = new ArgParser(new String[]{"models", "report"}, new String[0], new String[0]).parse(args, 1);
+        if(parsed.positionals().size() > 1){
+            throw new UsageException("too many arguments, '" + parsed.positionals().get(1) + "' is not expected. Usage: suite [folder] [--models folder] [--report file.csv]");
+        }
+        String folder = parsed.positionals().isEmpty() ? "configs/suite" : parsed.positionals().get(0);
+        String models = parsed.value("models") == null ? "results/suite" : parsed.value("models");
+        String report = parsed.value("report") == null ? "results/suite.csv" : parsed.value("report");
+
+        out.println("training one model for every config in " + folder + ":");
+        List<DatasetSuite.Entry> entries = DatasetSuite.run(folder, models, out);
+        out.println();
+        out.print(DatasetSuite.format(entries));
+
+        DatasetSuite.saveCsv(entries, report);
+        out.println("table saved to " + report);
+
+        for(DatasetSuite.Entry entry : entries){
+            if(entry.failed()){
+                return PROBLEM;
+            }
+        }
+        return OK;
+    }
+
     private static int template(String[] args, PrintStream out){
         ArgParser.Parsed parsed = new ArgParser(new String[]{"output"}, new String[]{"force", "search"}, new String[0]).parse(args, 1);
         requirePositionals(parsed, 0, "template [--search] [--output file.cfg] [--force]");
@@ -317,6 +344,14 @@ public final class Cli{
                 out.println();
                 out.println("Shows the task, the classes, the features, the network and the notes saved by the training run.");
                 return OK;
+            case "suite":
+                out.println("suite [folder] [--models folder] [--report file.csv]");
+                out.println();
+                out.println("Trains one model for every run config (.cfg file) in the folder, by default configs/suite, and prints the");
+                out.println("results of all data sets in one table: rows, features, classes, accuracy, the accuracy of always answering");
+                out.println("the most common class, macro F1 and the time. The models are saved in results/suite and the table in");
+                out.println("results/suite.csv, unless --models and --report say otherwise. A data set that fails does not stop the others.");
+                return OK;
             case "template":
                 out.println("template [--search] [--output file.cfg] [--force]");
                 out.println();
@@ -342,6 +377,7 @@ public final class Cli{
             "  evaluate  <model> <data.csv>    measure a model on a file that has the true labels",
             "  inspect   <model>               show what a saved model is",
             "  template                        print an example config file with every setting",
+            "  suite     [folder]              train on every data set of a folder and compare the results",
             "  help      [command]             the details of one command",
             "",
             "A quick start:",

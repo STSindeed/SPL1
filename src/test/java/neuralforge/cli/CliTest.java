@@ -62,7 +62,7 @@ public class CliTest{
             && Cli.isCommand("template") && Cli.isCommand("help"));
         check("help flags", Cli.isCommand("-h") && Cli.isCommand("--help"));
         check("demo names are not commands", !Cli.isCommand("mnist") && !Cli.isCommand("iris") && !Cli.isCommand("data") && !Cli.isCommand("eval"));
-        check("command names", Cli.commandNames().contains("train") && Cli.commandNames().contains("search") && Cli.commandNames().size() == 7);
+        check("command names", Cli.commandNames().contains("train") && Cli.commandNames().contains("search") && Cli.commandNames().size() == 8 && Cli.commandNames().contains("suite"));
         check("exit codes are distinct", Cli.OK == 0 && Cli.PROBLEM == 1 && Cli.USAGE == 2 && Cli.BUG == 3);
     }
 
@@ -74,7 +74,7 @@ public class CliTest{
         check("help shows the overview", help.code == 0 && help.out.contains("quick start") || help.out.contains("A quick start"));
         check("--help too", cli("--help").code == 0);
 
-        String[] commands = {"train", "search", "predict", "evaluate", "inspect", "template", "help"};
+        String[] commands = {"train", "search", "predict", "evaluate", "inspect", "template", "suite", "help"};
         boolean all = true;
         for(String command : commands){
             Outcome o = cli("help", command);
